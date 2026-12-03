@@ -1,100 +1,54 @@
 # Tony-Claude-Code-Skills
 
-320+ curated Claude Code skills, 9 agents, 39 commands, sanitized configs & a Codex bridge — auto-indexed from skills/.
+Reusable Claude Code skills, agents, slash commands, and configuration examples for a local workbench. Browse or copy only the components you need. This is not a hosted service or a plugin marketplace.
 
-## Business Context
+## Start here
 
-- **Category:** AI workflow infrastructure
-- **Audience:** AI builders, creators, independent developers, and small teams that want repeatable local AI workflows.
-- **Repository status:** Public repository. Keep examples, docs, and issues free of credentials, private data, and machine-specific paths.
-- **Topics:** agents, ai, anthropic, claude-code, codex, developer-tools, llm, mcp, prompt-engineering, skills
-
-## What This Project Is For
-
-- 320+ curated Claude Code skills, 9 agents, 39 commands, sanitized configs & a Codex bridge — auto-indexed from skills/.
-- Package repeatable AI workflows into reusable local assets.
-- Reduce one-off prompt work with versioned skills, guardrails, and handoff files.
-
-## Where It Fits
-
-This repository is part of a broader AI local-workbench operating model: reusable skills, local automation, auditable configuration, and repeatable delivery workflows.
-
-## Technical Overview
-
-- **Primary language:** HTML
-- **Detected stack:** HTML, Node.js, Python project metadata, Python dependencies, Docker, Docker Compose
-- **Default branch:** `main`
-- **Visibility:** `PUBLIC`
-- **License:** MIT License
-
-> **License scope:** The top-level MIT LICENSE applies to `my-config/`,
-> `install.sh`, and original tooling in this repo. Several vendored directories
-> retain their own licenses — including top-level `opc-methodology/`
-> (CC-BY-NC-SA 4.0) and various directories under `skills/` (e.g. `skills/gstack/`
-> ships its own LICENSE). See `NOTICE.md` for the full attribution list and always
-> defer to a subdirectory's own LICENSE where one exists.
-
-## Repository Map
-
-- `Dockerfile`
-- `LICENSE`
-- `NOTICE.md`
-- `README.md`
-- `SECURITY.md`
-- `config`
-- `install.sh`
-- `mcp-servers`
-- `my-config`
-- `opc-methodology`
-- `skills`
-- `tools`
+| What you want | Where to look |
+| --- | --- |
+| Browse skills | [skills/](skills/). Read the component's own `SKILL.md` first. Some top-level folders are upstream collections with their own internal layout. |
+| Browse standalone agents and commands | [my-config/agents/](my-config/agents/) and [my-config/commands/](my-config/commands/). Vendored collections can contain additional agents and commands. |
+| Review the local workstation installer | [install.sh](install.sh) and the preview commands below. [my-config/](my-config/) contains the configuration templates, including the [Claude instructions template](my-config/CLAUDE.md). |
+| Set up an optional integration | [MCP server notes](mcp-servers/README.md) and [my-config/mcp-servers/](my-config/mcp-servers/). Check each integration's dependencies and data access separately. |
+| Inspect CI or report a security issue | [CI workflow](.github/workflows/ci.yml), [installer tests](scripts/tests/test_install_dry_run.py), and [Security policy](SECURITY.md). |
 
 ## Quick Start
 
-This repository is a collection of Claude Code skills, agents, commands, and a
-sanitized `~/.claude/` config mirror. It installs into your local `~/.claude/`
-directory via `install.sh` — there is no `npm` build step for the repo itself.
+From the repository root, preview which files the Bash installer would use. Previewing does not modify your Claude profile, launch Claude Code, or authenticate with a service.
 
 ```bash
-# Clone, then run the installer:
-bash install.sh --link    # symlink to repo — assets auto-update on `git pull` (recommended)
-bash install.sh --copy    # copy independent files — no link back to the repo
-bash install.sh --dry-run # preview what would change without writing anything
-bash install.sh --help    # show usage
+bash install.sh --help
+bash install.sh --link --dry-run
+bash install.sh --copy --dry-run
 ```
 
-| Command | Purpose |
-|---|---|
-| `bash install.sh --link` | Symlink assets (skills, agents, commands, rules, hooks, scripts, output-styles) into `~/.claude/`; `git pull` keeps them current. Existing non-symlink dirs are skipped. |
-| `bash install.sh --copy` | Copy assets into `~/.claude/` as independent files (no auto-update). |
-| `bash install.sh --dry-run` | Show the planned changes without modifying anything. |
+The installer targets `$HOME/.claude`. Before actually installing, back up the profile. If it already contains configuration you depend on, review the preview and select or merge the components manually rather than treating the installer as a safe update in place.
 
-> Individual skills under `skills/` may carry their own dependencies (Node.js,
-> Python, Bun, Docker). Those are per-skill and documented inside each skill's
-> own directory — they are not required to install this repository.
+- `bash install.sh --link` links configuration groups and skill folders to this checkout. Changes to linked files in this checkout affect the installed profile. If a configuration group such as `rules/` already exists as a real directory, the link can be created inside it rather than replacing it.
+- `bash install.sh --copy` copies files. It does not convert existing configuration symlinks to standalone copies. If you switch from `--link`, inspect and back up the destination first, then choose a fresh configuration directory or copy the files you want by hand. On macOS, the command can stop when a config link points to this checkout or overwrite files in another checkout when the link points there.
+- The general `skills/` loop skips existing non-symlink destinations. OPC skills use a separate step that does not skip existing directories. On macOS, `--copy` can overwrite their `SKILL.md`, and `--link` can create a link inside the existing directory. If a name already exists, use a fresh destination or handle that skill by hand.
+- The installer leaves an existing `CLAUDE.md` file in place. It covers rules, scripts, agents, commands, hooks, and output styles. It does not set up the status line, settings, or MCP credentials.
+- Neither install mode builds or configures a model provider. Individual skills may require separate tools such as Node.js, Bun, Python, or Docker. Before enabling any hook or integration, review what it runs, what data it can see, and where it can send data.
 
-## Operating Notes
+## Verify without installing
 
-- Keep real credentials out of the repository. Use local environment files, GitHub repository secrets, or the deployment platform secret manager.
-- If a `.env.example` file exists, treat it as documentation only; never commit filled-in `.env` files.
-- Before publishing screenshots, demos, or client examples, remove private names, internal paths, account IDs, and API endpoints.
-- The `Repository Hygiene` workflow is a lightweight guardrail, not a replacement for product-specific tests.
+With Bash and Python 3, run from the repository root:
 
-## Delivery Checklist
+```bash
+bash -n install.sh
+python3 -m unittest discover -s scripts/tests -p 'test_install_dry_run.py' -v
+```
 
-- [ ] README describes the user, business outcome, and operating boundary.
-- [ ] Setup or preview commands are current and do not rely on private machine state.
-- [ ] No real secrets, private user data, or machine-local state are tracked.
-- [ ] Screenshots, demos, or sample outputs are safe to share publicly when the repository is public.
-- [ ] Product-specific tests or smoke checks are documented before production use.
+The fixture tests check preview and help against disposable home directories, including preservation of an existing `CLAUDE.md`. They do not install into your Claude profile or verify a live Claude Code or MCP session. The [CI workflow](.github/workflows/ci.yml) defines broader script, shell syntax, and selected component checks.
 
-## Roadmap
+For an inventory of this checkout, inspect the Git tree rather than relying on a fixed count. Count direct `skills/<name>/SKILL.md` files separately from nested collections, and check the configuration's own `my-config/agents/` and `my-config/commands/` trees for standalone entries.
 
-- Tighten the fastest path from clone to useful demo.
-- Add project-specific screenshots, sample outputs, or a short walkthrough where useful.
-- Promote repeated manual steps into scripts, tests, or documented workflows.
-- Keep security, privacy, and licensing boundaries explicit as the project evolves.
+## Maintainer boundary
 
-## Maintainer Notes
+[tools/](tools/) contains local sync and generation utilities, not onboarding commands. The [README generator](tools/generate-readme.js) writes this file and uses an independent template. Review any regenerated README before publishing so it does not drop the installer and license guidance. Do not sync a private Claude profile or add live credentials, internal paths, or private data to examples, issues, or screenshots.
 
-Maintained by [Tony Sheng](https://github.com/shengdabai). This README is written as a business-facing handoff: it should help a future collaborator, client, or reviewer understand why the repository exists, how to inspect it, and what must be true before it is reused or shipped.
+## License and attribution
+
+The top-level [MIT License](LICENSE) covers `my-config/`, `install.sh`, and original tooling in this repository. Vendored directories can retain different terms. For example, [OPC methodology](opc-methodology/LICENSE) uses CC BY-NC-SA 4.0, and `skills/gstack/` ships its own license. Consult [NOTICE.md](NOTICE.md) and each component's own license before reuse.
+
+Maintained by [Tony Sheng](https://github.com/shengdabai).
