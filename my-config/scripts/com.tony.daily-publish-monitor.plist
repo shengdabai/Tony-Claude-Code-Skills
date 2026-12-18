@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- TEMPLATE: launchd does not expand $HOME. Before installing, replace $HOME with your home
+     directory, e.g. sed "s#\$HOME#$HOME#g" this.plist > ~/Library/LaunchAgents/com.tony.daily-publish-monitor.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.tony.daily-publish-monitor</string>
+  <key>ProgramArguments</key>
+  <array><string>/usr/bin/python3</string><string>$HOME/.claude/scripts/daily-publish-monitor.py</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>$HOME</string>
+    <key>LANG</key><string>zh_CN.UTF-8</string>
+    <key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$HOME/.nvm/versions/node/v24.14.0/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>5</integer></dict>
+    <dict><key>Hour</key><integer>15</integer><key>Minute</key><integer>5</integer></dict>
+    <dict><key>Hour</key><integer>15</integer><key>Minute</key><integer>35</integer></dict>
+    <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>5</integer></dict>
+    <dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>5</integer></dict>
+    <dict><key>Hour</key><integer>23</integer><key>Minute</key><integer>40</integer></dict>
+  </array>
+  <key>ProcessType</key><string>Background</string>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>$HOME/.claude/logs/daily-publish-monitor.stdout.log</string>
+  <key>StandardErrorPath</key><string>$HOME/.claude/logs/daily-publish-monitor.stderr.log</string>
+</dict>
+</plist>
