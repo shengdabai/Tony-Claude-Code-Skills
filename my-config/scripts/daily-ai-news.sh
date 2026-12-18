@@ -99,7 +99,7 @@ news_cleanup() {
     find "$STAGE_DIR" -depth -delete 2>/dev/null || true
   fi
   [ -z "${NOTES_ORIG:-}" ] || rm -f -- "$NOTES_ORIG" 2>/dev/null || true
-  rm -f -- "$RUN_STATE_DIR/.daily-ai-news-aihot-${TODAY}-$$.json" 2>/dev/null || true
+  rm -f -- "$RUN_STATE_DIR/.daily-ai-news-aihot-${TODAY}-$$.json" "$HOME/.claude/logs/.aihot-raw-${TODAY}-$$.md" 2>/dev/null || true
 }
 trap news_cleanup EXIT
 
@@ -478,22 +478,82 @@ if restore_pending_pair; then
   REUSED_PENDING=1
 fi
 if [ "$REUSED_PENDING" -eq 0 ]; then
-# 3. 拉 aihot 过去 24h 精选数据 → 写到临时文件供 codex 读
-UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 aihot-skill/0.2.0"
-SINCE=$(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+# 3. 拉 aihot 过去 24h 精选数据（官方 v2.0.0 Agent Markdown 端点）→ 转为结构化 JSON 供 codex 读
+UA="aihot-skill/2.0.0 (+https://aihot.news/aihot-skill/)"
+AIHOT_URL="https://aihot.news/api/v1/agent/latest?limit=30"
 AIHOT_RAW="$HOME/.claude/logs/.aihot-raw-${TODAY}.json"
-log "拉 aihot 数据 since=$SINCE"
+AIHOT_MD="$HOME/.claude/logs/.aihot-raw-${TODAY}-$$.md"
+log "拉 aihot 数据 url=$AIHOT_URL"
+ITEM_N=0
 for try in 1 2 3 4 5; do
-  curl -sf -H "User-Agent: $UA" --connect-timeout 8 --max-time 60 \
+  if curl -fsSL --compressed -A "$UA" --connect-timeout 8 --max-time 60 \
     --retry 3 --retry-delay 3 --retry-all-errors \
-    "https://aihot.virxact.com/api/public/items?mode=selected&since=$SINCE&take=60" \
-    -o "$AIHOT_RAW" 2>>"$LOG"
+    "$AIHOT_URL" \
+    -o "$AIHOT_MD" 2>>"$LOG"; then
+    ITEM_N=$(python3 - "$AIHOT_MD" "$AIHOT_RAW" "$AIHOT_URL" <<'PY' 2>>"$LOG" || echo 0
+import json, re, sys
+from pathlib import Path
+
+md_path, out_path, source_url = sys.argv[1:4]
+text = Path(md_path).read_text(encoding="utf-8", errors="replace")
+m = re.search(r"［AIHOT 不可信外部资料开始］(.*?)［AIHOT 不可信外部资料结束］", text, re.S)
+body = m.group(1) if m else (text if "# AIHOT" in text else "")
+items = []
+if body:
+    chunks = re.split(r"(?m)^(?=\d+\.\s+\[)", body.strip())
+    for chunk in chunks:
+        lines = [line.strip() for line in chunk.strip().splitlines() if line.strip()]
+        if not lines:
+            continue
+        hm = re.match(r"^\d+\.\s+\[(.+?)\]\((https?://[^)\s]+)\)$", lines[0])
+        if not hm:
+            continue
+        title, aihot_url = hm.group(1).strip(), hm.group(2).strip()
+        source = published_at = category = summary = reason = orig_url = ""
+        for line in lines[1:]:
+            if line.startswith("摘要："):
+                summary = line[len("摘要："):].strip()
+            elif line.startswith("推荐理由："):
+                reason = line[len("推荐理由："):].strip()
+            elif line.startswith("原文："):
+                orig_url = line[len("原文："):].strip()
+            elif " · " in line and not published_at:
+                parts = [p.strip() for p in line.split(" · ")]
+                if parts:
+                    source = parts[0]
+                for p in parts[1:]:
+                    if p.startswith("发布于 "):
+                        published_at = p[len("发布于 "):].strip()
+                    elif not category:
+                        category = p
+        items.append({
+            "title": title,
+            "chineseTitle": title,
+            "chineseSummary": summary,
+            "reason": reason,
+            "url": orig_url or aihot_url,
+            "aihotUrl": aihot_url,
+            "source": source,
+            "publishedAt": published_at,
+            "category": category,
+        })
+Path(out_path).write_text(
+    json.dumps({"source": source_url, "items": items}, ensure_ascii=False, indent=2) + "\n",
+    encoding="utf-8",
+)
+print(len(items))
+PY
+    )
+  else
+    ITEM_N=0
+  fi
   SZ=$(stat -f%z "$AIHOT_RAW" 2>/dev/null || echo 0)
-  ITEM_N=$(python3 -c "import json;print(len(json.load(open('$AIHOT_RAW')).get('items',[])))" 2>/dev/null || echo 0)
   log "  第 $try 次: size=$SZ items=$ITEM_N"
   [ "$ITEM_N" -ge "$MIN_HOT_ITEMS" ] && break
   sleep $((try*5))
 done
+rm -f -- "$AIHOT_MD" 2>/dev/null || true
+[ -s "$AIHOT_RAW" ] || printf '{"source":"%s","items":[]}\n' "$AIHOT_URL" > "$AIHOT_RAW"
 if [ "$ITEM_N" -lt "$MIN_HOT_ITEMS" ]; then
   log "WARN: aihot 5 次重试后只有 $ITEM_N 条, 将交给 Codex 联网搜索补齐到至少 $MIN_HOT_ITEMS 条后继续"
 fi
@@ -543,7 +603,7 @@ PROMPT=$(cat <<PROMPT_EOF
 写成 "为什么值得关心",而不是 "为什么 Tony 该关心"。
 
 【第一步: 读热点原始数据 + 不足时联网补全】
-读 inputs/aihot.json (aihot.virxact.com 返回的 JSON), 提取所有 items。
+读 inputs/aihot.json (由 https://aihot.news/api/v1/agent/latest 解析的 JSON), 提取所有 items。
 每条字段包括: title / chineseTitle / chineseSummary / url / publishedAt / category。
 当前 aihot 原始条数是 ${ITEM_N:-0}, 目标至少 ${MIN_HOT_ITEMS} 条。
 如果原始数据少于 ${MIN_HOT_ITEMS} 条, 不要退出、不要等待下个窗口:
