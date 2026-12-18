@@ -258,18 +258,20 @@ fi
 
 AIHOT_TMP="$(mktemp "${TMPDIR:-/tmp}/daily-doctor-aihot.XXXXXX")"
 trap 'rm -f "$AIHOT_TMP"' EXIT
-SINCE="$(python3 - <<'PY'
-import datetime
-print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=24)).isoformat(timespec="seconds").replace("+00:00", "Z"))
-PY
-)"
-if curl -x "$DAILY_PROXY_URL" -fsS --connect-timeout 8 --max-time 30 \
-  "https://aihot.virxact.com/api/public/items?mode=selected&since=$SINCE&take=60" > "$AIHOT_TMP"; then
+if curl -x "$DAILY_PROXY_URL" -fsSL --compressed --connect-timeout 8 --max-time 30 \
+  -A "aihot-skill/2.0.0 (+https://aihot.news/aihot-skill/)" \
+  "https://aihot.news/api/v1/agent/latest?limit=30" > "$AIHOT_TMP"; then
   HOT_COUNT="$(python3 - "$AIHOT_TMP" <<'PY'
-import json, sys
+import re, sys
+from pathlib import Path
 try:
-    data = json.load(open(sys.argv[1], encoding="utf-8"))
-    print(len(data.get("items") or []))
+    text = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+    if "# AIHOT" not in text:
+        print(-1)
+    else:
+        m = re.search(r"［AIHOT 不可信外部资料开始］(.*?)［AIHOT 不可信外部资料结束］", text, re.S)
+        body = m.group(1) if m else text
+        print(len(re.findall(r"(?m)^\d+\.\s+\[.+?\]\(https?://[^)\s]+\)$", body)))
 except Exception:
     print(-1)
 PY
@@ -279,7 +281,7 @@ PY
   elif [ "$HOT_COUNT" -ge 0 ] 2>/dev/null; then
     warn "aihot 过去 24h 仅 $HOT_COUNT 条；流程会强制联网补齐至 5–8 条"
   else
-    fail "aihot 返回非 JSON"
+    fail "aihot 返回非预期 Markdown 格式"
   fi
 else
   warn "aihot 暂不可达；流程会在下一窗口重试并使用联网补全"
